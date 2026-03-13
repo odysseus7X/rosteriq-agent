@@ -50,17 +50,6 @@ class VisualizationTool:
         fig.show()
         return fig
 
-    def duration_anomaly_chart(self, df):
-        fig = px.bar(
-            df,
-            x="STAGE",
-            y=["ACTUAL_DURATION", "AVG_DURATION"],
-            barmode="group",
-            title="Stage Duration vs Historical Average",
-        )
-        fig.show()
-        return fig
-
     def market_success_trend(self, df):
         fig = px.line(
             df,

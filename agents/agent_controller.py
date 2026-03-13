@@ -1,3 +1,5 @@
+import os
+
 from memory.episodic_memory import EpisodicMemory
 from memory.procedural_memory import ProceduralMemory
 from memory.semantic_memory import SemanticMemory
@@ -9,20 +11,24 @@ from langchain_core.messages import SystemMessage, HumanMessage
 import json
 from dotenv import load_dotenv
 
+from tools.visualization_tool import VisualizationTool
+from tools.web_search_tool import WebSearchTool
+
 load_dotenv()
-
-
 
 
 class AgentController:
 
-    def __init__(self,
-                 episodic_memory: EpisodicMemory,
-                 semantic_memory: SemanticMemory,
-                 procedural_memory: ProceduralMemory,
-                 query_tool: QueryTool,
-                 procedure_tool: ProcedureTool,
-                 visualization_tool):
+    def __init__(
+        self,
+        episodic_memory: EpisodicMemory,
+        semantic_memory: SemanticMemory,
+        procedural_memory: ProceduralMemory,
+        query_tool: QueryTool,
+        procedure_tool: ProcedureTool,
+        visualization_tool: VisualizationTool,
+        web_search_tool: WebSearchTool,
+    ):
 
         self.episodic_memory = episodic_memory
         self.semantic_memory = semantic_memory
@@ -31,10 +37,11 @@ class AgentController:
         self.query_tool = query_tool
         self.procedure_tool = procedure_tool
         self.visualization_tool = visualization_tool
+        self.web_search_tool = web_search_tool
         self.llm = ChatGoogleGenerativeAI(
-            model="gemini-1.5-flash",
-            temperature=0)
-        
+            model="gemini-2.0-flash",
+            temperature=0,
+            google_api_key=os.getenv("GOOGLE_API_KEY"))
 
     def handle_query(self, query: str):
 

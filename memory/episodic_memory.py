@@ -8,7 +8,7 @@ from utils.embeddings import EmbeddingService
 class EpisodicMemory:
 
     def __init__(self):
-        db_path = Path(__file__).resolve() / "db" / "episodic"
+        db_path = Path(__file__).resolve().parents[1] /"memory"/ "db" / "episodic"
         db_path.mkdir(parents=True, exist_ok=True)
 
         self.client = chromadb.PersistentClient(path=db_path)
