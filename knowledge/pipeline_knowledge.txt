@@ -1,0 +1,20 @@
+DART_GENERATION:
+Stage where DART files are generated for validation.
+
+PRE_PROCESSING:
+Initial pipeline stage where raw roster data is cleaned.
+
+SPS_LOAD:
+Final pipeline stage where validated records are loaded into SPS.
+
+FILE_STATUS_CD meanings:
+9 = Stopped
+45 = DART Review
+49 = DART Generation
+99 = Resolved
+
+IS_STUCK:
+Indicates the roster operation is stuck in a pipeline stage.
+
+IS_FAILED:
+Indicates the pipeline execution failed completely.

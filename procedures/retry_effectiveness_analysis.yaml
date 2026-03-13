@@ -1,0 +1,13 @@
+name: retry_effectiveness_analysis
+description: Evaluate retry success improvements across markets.
+
+steps:
+
+  - tool: query_tool
+    action: get_market_data
+
+  - tool: transform
+    action: derive_retry_lift
+
+  - tool: visualization_tool
+    action: retry_lift_chart
