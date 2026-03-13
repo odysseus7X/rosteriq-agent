@@ -1,0 +1,6 @@
+name: triage_stuck_ros
+description: Find stuck roster objects
+
+steps:
+  - filter: "IS_STUCK == 1"
+  - sort: "TIME_IN_STAGE desc"
