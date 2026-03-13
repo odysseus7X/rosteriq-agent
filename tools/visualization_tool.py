@@ -1,16 +1,29 @@
-
 import plotly.express as px
 
 
 class VisualizationTool:
 
-    def record_quality_chart(self, df):
+    def show_table(self, df):
+
+        print(df)
+        return df
+
+    def bar_chart(self, df, x, y):
+
+        fig = px.bar(df, x=x, y=y)
+        fig.show()
+
+        return fig
+
+    def retry_lift_chart(self, df):
 
         fig = px.bar(
             df,
-            x="RO_ID",
-            y=["SCS_REC_CNT", "FAIL_REC_CNT", "REJ_REC_CNT"],
-            title="Record Quality Breakdown"
+            x="MARKET",
+            y=["FIRST_ITER_SCS_CNT", "NEXT_ITER_SCS_CNT"],
+            barmode="group",
+            title="Retry Effectiveness"
         )
 
+        fig.show()
         return fig

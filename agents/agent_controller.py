@@ -1,6 +1,8 @@
 from memory.episodic_memory import EpisodicMemory
 from memory.procedural_memory import ProceduralMemory
 from memory.semantic_memory import SemanticMemory
+from tools.procedure_tool import ProcedureTool
+from tools.query_tool import QueryTool
 
 
 class AgentController:
@@ -9,8 +11,8 @@ class AgentController:
                  episodic_memory: EpisodicMemory,
                  semantic_memory: SemanticMemory,
                  procedural_memory: ProceduralMemory,
-                 query_tool,
-                 procedure_tool,
+                 query_tool: QueryTool,
+                 procedure_tool: ProcedureTool,
                  visualization_tool):
 
         self.episodic_memory = episodic_memory
@@ -21,7 +23,7 @@ class AgentController:
         self.procedure_tool = procedure_tool
         self.visualization_tool = visualization_tool
 
-    def handle_query(self, query):
+    def handle_query(self, query: str):
 
         past_context = self.episodic_memory.search(query)
         semantic_context = self.semantic_memory.retrieve(query)

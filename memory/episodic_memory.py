@@ -25,6 +25,6 @@ class EpisodicMemory:
 
         embedding = self.embedder.embed(query)
 
-        results = self.collection.query(query_embeddings=[embedding], n_results=k)
+        results = self.collection.query(query_embeddings=[embedding], n_results=k)      #Ensure that empty results not returned,  e.g. when at start of program.
 
         return results["documents"]

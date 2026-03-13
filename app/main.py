@@ -1,3 +1,8 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from agents.agent_controller import AgentController
 
 from memory.episodic_memory import EpisodicMemory
@@ -19,21 +24,19 @@ def initialize_system():
     procedure_tool = ProcedureTool(procedural_memory, query_tool)
     visualization_tool = VisualizationTool()
 
-    print(query_tool.get_pipeline_data().columns)
-    
     agent = AgentController(
         episodic_memory,
         semantic_memory,
         procedural_memory,
         query_tool,
         procedure_tool,
-        visualization_tool
+        visualization_tool,
     )
 
     return agent
 
 
-def run_cli(agent):
+def run_cli(agent: AgentController):
 
     print("\nRoster Intelligence Agent (CLI)")
     print("Type 'exit' to quit\n")

@@ -1,0 +1,25 @@
+name: market_health_report
+description: Compare state-level pipeline failures with market success percentage.
+
+steps:
+
+  - tool: query_tool
+    action: join_pipeline_market
+
+  - tool: transform
+    action: filter
+    args:
+      column: IS_STUCK
+      operator: "=="
+      value: 1
+
+  - tool: transform
+    action: groupby_count
+    args:
+      column: CNT_STATE
+
+  - tool: visualization_tool
+    action: bar_chart
+    args:
+      x: CNT_STATE
+      y: count
