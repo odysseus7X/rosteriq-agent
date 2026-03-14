@@ -28,12 +28,6 @@ The agent can:
 
 ---
 
-## Demo
-
-📹 **Demo Video:** `[YouTube / Loom link here]`
-
----
-
 ## Architecture
 
 ![Alt text](architecture.png)
@@ -44,9 +38,9 @@ The agent can:
 
 RosterIQ implements three distinct memory types that run simultaneously on every query.
 
-**Episodic Memory** (SQLite + FAISS) stores every query and response with a timestamp. On each new query, FAISS retrieves semantically similar past sessions and injects them into the system prompt — enabling cross-session state change detection, trend tracking, and history queries like *"Have we investigated this org before?"*
+**Episodic Memory** (DuckDB + ChromaDB) stores every query and response with a timestamp. On each new query, DuckDB retrieves semantically similar past sessions and injects them into the system prompt — enabling cross-session state change detection, trend tracking, and history queries like *"Have we investigated this org before?"*
 
-**Procedural Memory** (JSON store) encodes four named diagnostic workflows — `triage_stuck_ros`, `market_health_report`, `retry_effectiveness_analysis`, and `record_quality_breakdown`. These are executable on demand via a single command and improvable at runtime: users can refine procedure logic in natural language and the agent rewrites the stored definition immediately.
+**Procedural Memory** (YAML store) encodes four named diagnostic workflows — `triage_stuck_ros`, `market_health_report`, `retry_effectiveness_analysis`, and `record_quality_breakdown`. These are executable on demand via a single command and improvable at runtime: users can refine procedure logic in natural language and the agent rewrites the stored definition immediately.
 
 **Semantic Memory** (knowledge base) holds domain concepts — pipeline stage meanings, health flag definitions, LOB abbreviations, FILE_STATUS_CD values, and IS_STUCK vs IS_FAILED semantics. This makes the agent's reasoning explainable: *"I flagged this RO because its DART_GEN_DURATION is 3x its historical average — this typically indicates a data volume spike or a downstream validation bottleneck."*
 
@@ -71,48 +65,55 @@ RosterIQ implements three distinct memory types that run simultaneously on every
 
 ```
 rosteriq-agent/
+├── agents/
+│   ├── agent_controller.py      # Main reasoning loop — tool dispatch, memory injection, loop cap
+│   ├── _prompt_builder.py       # Builds system prompt with tool schema + memory context
+│   ├── _response_parser.py      # Parses LLM JSON decisions, handles fallbacks
+│   └── _tool_runner.py          # Dispatches tool calls, manages working dataframe
 │
 ├── app/
-│   ├── main.py                  # Entry point — CLI mode or --ui flag
-│   └── ui.py                    # Streamlit frontend
-│
-├── agents/
-│   ├── agent_controller.py      # Main reasoning loop (max 8 iterations)
-│   ├── _prompt_builder.py       # System prompt + tool schema construction
-│   ├── _response_parser.py      # JSON decision extraction from LLM output
-│   └── _tool_runner.py          # Tool dispatch and result formatting
+│   ├── main.py                  # System initializer — wires all components together
+│   └── ui.py                    # Streamlit two-column chat UI with live activity panel
 │
 ├── memory/
-│   ├── episodic_memory.py       # SQLite + FAISS query/response store
-│   ├── procedural_memory.py     # JSON procedure store with CRUD
-│   └── semantic_memory.py       # Domain knowledge base + retrieval
+│   ├── episodic_memory.py       # ChromaDB-backed past query/answer store with semantic search
+│   ├── procedural_memory.py     # YAML procedure registry with versioned update history
+│   └── semantic_memory.py       # Domain knowledge base — pipeline stages, status codes, LOBs
 │
 ├── tools/
-│   ├── query_tool.py            # DuckDB SQL over both CSVs
-│   ├── visualization_tool.py    # Plotly chart methods
-│   ├── web_search_tool.py       # Tavily API with 4 search modes
-│   ├── report_tool.py           # Markdown + PDF report generation
-│   ├── report_pdf_exporter.py   # ReportLab PDF renderer
-│   ├── procedure_tool.py        # Procedure executor
-│   └── transforms.py            # Shared in-memory transform logic
+│   ├── query_tool.py            # DuckDB/Pandas — 9 named query methods over both CSVs
+│   ├── visualization_tool.py    # Plotly — 7 chart types rendered as interactive HTML
+│   ├── web_search_tool.py       # Tavily — 4 domain-aware search modes with query enrichment
+│   ├── procedure_tool.py        # Executes and updates stored YAML procedures
+│   ├── report_tool.py           # Generates scoped 5-section pipeline health reports
+│   └── transforms.py            # 8 in-memory dataframe transforms (filter, derive, aggregate)
+│
+├── procedures/
+│   ├── triage_stuck_ros.yaml
+│   ├── market_health_report.yaml
+│   ├── retry_effectiveness_analysis.yaml
+│   ├── pipeline_bottleneck_analysis.yaml
+│   └── versions/                # Auto-archived procedure versions on every update
 │
 ├── utils/
-│   ├── llm_client.py            # LangChain LLM initialisation
-│   ├── rate_limiter.py          # RPM rate limiter + retry logic
-│   └── logging.py               # Logging setup
+│   ├── llm_client.py            # LLM initialization (OpenRouter / OpenAI-compatible)
+│   ├── rate_limiter.py          # RPM throttle + retry logic for LLM calls
+│   ├── embeddings.py            # Embedding client for ChromaDB memory stores
+│   ├── pdf_exporter.py          # ReportLab PDF builder for pipeline health reports
+│   └── logging.py               # Structured logger setup
 │
-├── data/
+├── knowledge/
+│   └── pipeline_knowledge.txt   # Seed document for semantic memory (pipeline domain facts)
+│
+├── data/                        
 │   ├── roster_processing_details.csv
 │   └── aggregated_operational_metrics.csv
 │
-├── docs/
-│   └── rosteriq_documentation.pdf
-│
-├── reports/                     # Auto-created on first PDF export
-│
-├── .env                         # API keys (not committed)
-├── .env.example                 # Template for required keys
-├── requirements.txt
+├── reports/                     # gitignored - generated at runtime
+├── architecture.png
+├── pyproject.toml
+├── .env                         # gitignored - store actual keys here
+├── .env.example
 └── README.md
 ```
 
