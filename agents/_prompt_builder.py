@@ -77,6 +77,7 @@ Available tools:
      - derive_retry_lift  → {{}}  (adds RETRY_LIFT = NEXT_ITER_SCS_CNT / (FIRST_ITER_SCS_CNT + 1))
      - derive_duration_deviation → {{}}  (adds *_DEVIATION columns: actual / avg per stage)
      - add_composite_health      → {{}}  (adds COMPOSITE_HEALTH: count of Red flags across stages)
+     - derive_current_stage_duration → {{}}  (adds CURRENT_STAGE_DURATION: duration of the RO's current pipeline stage)
    Chain multiple transforms by calling transform repeatedly.
 
 5. run_procedure
