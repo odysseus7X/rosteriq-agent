@@ -9,16 +9,14 @@ def build_tool_schema(procedural_memory: ProceduralMemory) -> str:
     Build the tool schema string, injecting live procedure names + descriptions
     from procedural memory so the model knows when to prefer run_procedure.
     """
-    # Load all known procedures with their descriptions
     procedure_lines = []
     try:
-        procedures = procedural_memory.list_procedures()  # returns list of dicts
+        procedures = procedural_memory.list_procedures()
         for proc in procedures:
             name = proc.get("name", "?")
             desc = proc.get("description", "No description.")
             procedure_lines.append(f"     - {name}: {desc}")
     except Exception:
-        # Fallback if list_procedures isn't implemented yet
         procedure_lines = [
             "     - triage_stuck_ros: Finds all IS_STUCK=1 ROs, ranks by time stuck and Red health flags, recommends escalation priority.",
             "     - market_health_report: Compares state-level pipeline failures with market SCS_PERCENT — joins both CSVs, filters stuck ROs, groups by state, produces bar chart.",
@@ -91,8 +89,62 @@ Available tools:
        needs: any two columns — pass as args: {{ "x": "<col>", "y": "<col>" }}
 
 3. web_search
-   Use for: regulatory context, CMS rule changes, provider org lookup, LOB compliance standards.
-   Input format: {{ "query": "<search query string>" }}
+   Use for: regulatory context, CMS rule changes, provider org lookup, LOB compliance standards,
+            validation error definitions, and any external context not in the CSVs.
+
+   Input format:
+   {{
+     "query": "<search query string>",
+     "mode":  "<one of the modes below>",
+     "state": "<two-letter state code — optional, for regulatory/LOB modes>",
+     "lob":   "<line-of-business string — optional, for lob_compliance mode>"
+   }}
+
+   MODES — pick the most specific mode that fits the situation:
+
+   ┌─────────────────────┬─────────────────────────────────────────────────────────────────────┐
+   │ mode                │ When to use                                                         │
+   ├─────────────────────┼─────────────────────────────────────────────────────────────────────┤
+   │ regulatory_context  │ Investigating a spike in IS_FAILED or IS_STUCK ROs in a specific    │
+   │                     │ state/market. Use to check if CMS or state Medicaid published new   │
+   │                     │ roster submission requirements that could explain the anomaly.      │
+   │                     │ Pass state= for state-specific results.                             │
+   │                     │ Example: query="provider roster rejection spike KS 2024",           │
+   │                     │          state="KS"                                                 │
+   ├─────────────────────┼─────────────────────────────────────────────────────────────────────┤
+   │ provider_org        │ Looking up a provider organisation name found in ORG_NM (CSV 1).    │
+   │                     │ Adds business context — network size, payer relationships,          │
+   │                     │ geography — that helps explain pipeline anomalies for that org.     │
+   │                     │ Example: query="Cedars-Sinai Medical Care Foundation"               │
+   │                     │          query="MercyOne Medical Group"                             │
+   ├─────────────────────┼─────────────────────────────────────────────────────────────────────┤
+   │ lob_compliance      │ Investigating record failures tied to a specific Line of Business.  │
+   │                     │ Fetches LOB-specific data submission standards (Medicaid FFS,       │
+   │                     │ Medicare HMO, Commercial PPO/EPO, etc.).                            │
+   │                     │ Pass lob= and optionally state= for the most targeted results.      │
+   │                     │ Example: query="Medicaid FFS provider data requirements",           │
+   │                     │          lob="Medicaid FFS", state="VA"                             │
+   ├─────────────────────┼─────────────────────────────────────────────────────────────────────┤
+   │ validation_error    │ Researching what a specific FILE_STATUS_CD value or error phrase    │
+   │                     │ means in the context of provider roster compliance.                 │
+   │                     │ Use when IS_FAILED=1 rows show an unfamiliar status code or when    │
+   │                     │ the user asks "what does X mean in the pipeline?"                   │
+   │                     │ Example: query="Complete Validation Failure"                        │
+   │                     │          query="ISF_GEN_FAILED provider roster"                     │
+   ├─────────────────────┼─────────────────────────────────────────────────────────────────────┤
+   │ general             │ Default — use only when none of the above modes fit.                │
+   └─────────────────────┴─────────────────────────────────────────────────────────────────────┘
+
+   WHEN to trigger web_search (required triggers — do not skip):
+   • User asks WHY a market has high failure / rejection rates → regulatory_context + state
+   • User asks about a specific ORG_NM found in the data → provider_org
+   • User asks about LOB-specific rules or why one LOB has higher fail rates → lob_compliance
+   • User asks what a FILE_STATUS_CD or error code means → validation_error
+   • Any question that requires context OUTSIDE the two CSVs → general
+
+   CHAINING: web_search results are context for your analysis, not the final answer.
+   After web_search, always combine the regulatory/compliance context with the actual
+   pipeline numbers from query_data before calling final.
 
 4. transform
    Use for: reshaping or deriving metrics from the last queried dataframe (in-memory).
@@ -127,7 +179,6 @@ Decision format — pick exactly ONE action per turn:
 }}"""
 
 
-
 def build_initial_messages(query, past_context, semantic_context, procedural_memory) -> List:
     tool_schema = build_tool_schema(procedural_memory)
     system = f"""You are RosterIQ, an autonomous AI agent for healthcare provider roster pipeline operations.
@@ -149,10 +200,19 @@ Guidelines:
 - Past investigation context is background reference only — do not let it stop you from re-running a query or visualization.
 - Always prefer querying the actual data before speculating.
 - When the user asks about a specific state, org, or market — query first.
+
+WEB SEARCH RULES (strictly enforced):
+- For any question about WHY failures are happening in a state/market → MUST call web_search with mode=regulatory_context before final.
+- For any ORG_NM found in the data that the user asks about → call web_search with mode=provider_org to add business context.
+- For any question about what a FILE_STATUS_CD or error term means → call web_search with mode=validation_error.
+- For LOB-specific failure patterns → call web_search with mode=lob_compliance.
+- ALWAYS combine web_search results with actual pipeline data — never give a web-only answer.
+- web_search results are CONTEXT, not data. The numbers always come from query_data.
+
 - Use web_search for regulatory/compliance context, not for data that's in the CSVs.
 - When you call transform, it mutates the working dataframe in place — chain as many as needed before visualizing.
 - When you call visualize, the current working dataframe (after any transforms) is passed automatically.
-- Be specific in your final answers: cite numbers, org names, states, and stage names.
+- Be specific in your final answers: cite numbers, org names, states, stage names, and relevant regulatory context.
 """
     return [
         SystemMessage(content=system),

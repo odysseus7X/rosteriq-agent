@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = setup_logging("agent_controller")
-MAX_TOOL_LOOPS = 6
+MAX_TOOL_LOOPS = 8
 
 
 class AgentController:

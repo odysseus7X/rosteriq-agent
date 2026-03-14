@@ -31,18 +31,13 @@ class ToolRunner:
             elif action == "visualize":
                 return self._run_visualize(inp)
             elif action == "web_search":
-                query_str = inp.get("query", "")
-                logger.info(f"Web search: '{query_str}'")
-                result = self.web_search_tool.search(query_str)
-                logger.debug(f"Web search result length: {len(str(result))} chars")
-                return str(result)
+                return self._run_web_search(inp)
             elif action == "run_procedure":
                 name = inp.get("name", "")
                 logger.info(f"Running procedure: '{name}'")
                 result = self.procedure_tool.run(name)
                 logger.debug(f"Procedure '{name}' completed.")
-                # if procedure returned a dataframe, keep it for a follow-up visualize
-                if hasattr(result, "to_string"):  # it's a dataframe
+                if hasattr(result, "to_string"):
                     self._last_df = result
                     preview = result.head(10).to_string(index=False)
                     return f"Procedure '{name}' completed.\n\n{preview}"
@@ -56,6 +51,49 @@ class ToolRunner:
         except Exception as e:
             logger.exception(f"Tool dispatch error for action='{action}': {e}")
             return f"Error executing '{action}': {e}"
+
+    # ------------------------------------------------------------------
+    # Web search — structured, domain-aware output for the LLM
+    # ------------------------------------------------------------------
+
+    def _run_web_search(self, inp: dict) -> str:
+        """
+        Dispatch to WebSearchTool and format the structured result into a
+        clean, LLM-ready context block.
+
+        The LLM can pass an optional `mode` to trigger a specialised search:
+            regulatory_context  — CMS / state Medicaid rule changes
+            provider_org        — business context for an org name from the data
+            lob_compliance      — LOB-specific data submission standards
+            validation_error    — what a FILE_STATUS_CD / error term means
+            general             — fallback ad-hoc search (default)
+
+        Extra kwargs forwarded to the search method:
+            state   — two-letter state code for regulatory / LOB searches
+            lob     — line-of-business string for lob_compliance searches
+        """
+        query_str = inp.get("query", "").strip()
+        if not query_str:
+            return "web_search requires a non-empty 'query' field."
+
+        mode  = inp.get("mode", "general")
+        state = inp.get("state")
+        lob   = inp.get("lob")
+
+        logger.info(f"Web search | mode='{mode}' | query='{query_str}'")
+
+        result = self.web_search_tool.search(
+            query_str,
+            mode=mode,
+            state=state,
+            lob=lob,
+        )
+
+        return _format_search_result(result)
+
+    # ------------------------------------------------------------------
+    # Existing helpers (unchanged)
+    # ------------------------------------------------------------------
 
     def _run_query(self, inp: dict) -> str:
         method_name = inp.get("method", "")
@@ -124,7 +162,10 @@ class ToolRunner:
                 f"Transform '{action}' → {df.shape[0]} rows × {df.shape[1]} cols"
             )
             preview = df.head(30).to_string(index=False)
-            return f"Transform '{action}' applied. Shape: {df.shape[0]} rows × {df.shape[1]} columns\n\n{preview}"
+            return (
+                f"Transform '{action}' applied. "
+                f"Shape: {df.shape[0]} rows × {df.shape[1]} columns\n\n{preview}"
+            )
 
         except (KeyError, ValueError) as e:
             logger.error(f"Transform '{action}' failed: {e}")
@@ -132,3 +173,61 @@ class ToolRunner:
         except Exception as e:
             logger.exception(f"Transform '{action}' unexpected error: {e}")
             return f"Transform '{action}' failed: {e}"
+
+
+# ------------------------------------------------------------------
+# Formatting helper — converts structured search result → LLM string
+# ------------------------------------------------------------------
+
+def _format_search_result(result: dict) -> str:
+    """
+    Convert the structured dict returned by WebSearchTool.search() into a
+    compact, information-dense string that the LLM can reason over directly.
+
+    Layout:
+        [WEB SEARCH — <MODE>]
+        Query: ...
+
+        CONTEXT:
+        <context_for_agent paragraph>
+
+        TOP SOURCES:
+        1. <title> — <url>
+           <snippet>
+        ...
+    """
+    mode    = result.get("mode", "general").upper().replace("_", " ")
+    query   = result.get("query", "")
+    context = result.get("context_for_agent", result.get("summary", "No results."))
+    sources = result.get("sources", [])
+
+    lines = [
+        f"[WEB SEARCH — {mode}]",
+        f"Query: {query}",
+        "",
+        "CONTEXT:",
+        context,
+    ]
+
+    # Optional metadata fields
+    if result.get("state"):
+        lines.insert(2, f"State: {result['state']}")
+    if result.get("lob"):
+        lines.insert(2, f"LOB: {result['lob']}")
+    if result.get("states_mentioned"):
+        lines.append(f"\nStates mentioned in results: {', '.join(result['states_mentioned'])}")
+
+    if sources:
+        lines.append("\nTOP SOURCES:")
+        for i, src in enumerate(sources[:5], 1):
+            lines.append(f"{i}. {src['title']} — {src['url']}")
+            if src.get("snippet"):
+                # Indent snippet for readability
+                lines.append(f"   {src['snippet'][:300]}")
+
+    lines.append(
+        "\nUse this context to enrich your analysis. "
+        "Cross-reference with pipeline data before drawing conclusions."
+    )
+
+    return "\n".join(lines)

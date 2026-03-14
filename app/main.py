@@ -1,8 +1,6 @@
 import os
 from dotenv import load_dotenv
 
-from tools.web_search_tool import WebSearchTool
-
 load_dotenv()
 
 from agents.agent_controller import AgentController
