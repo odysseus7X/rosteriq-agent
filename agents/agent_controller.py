@@ -1,4 +1,3 @@
-
 import os
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -7,6 +6,7 @@ from memory.procedural_memory import ProceduralMemory
 from memory.semantic_memory import SemanticMemory
 from tools.procedure_tool import ProcedureTool
 from tools.query_tool import QueryTool
+from tools.report_tool import ReportTool
 from tools.visualization_tool import VisualizationTool
 from tools.web_search_tool import WebSearchTool
 from utils.llm_client import get_llm
@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = setup_logging("agent_controller")
-MAX_TOOL_LOOPS = 8
+MAX_TOOL_LOOPS = 8  # bumped from 6 — report + web search chains need more headroom
 
 
 class AgentController:
@@ -34,14 +34,18 @@ class AgentController:
         procedure_tool: ProcedureTool,
         visualization_tool: VisualizationTool,
         web_search_tool: WebSearchTool,
+        report_tool: ReportTool,
     ):
-        
         self.episodic_memory = episodic_memory
         self.semantic_memory = semantic_memory
         self.procedural_memory = procedural_memory
         self.llm = get_llm()
         self.tool_runner = ToolRunner(
-            query_tool, visualization_tool, web_search_tool, procedure_tool
+            query_tool,
+            visualization_tool,
+            web_search_tool,
+            procedure_tool,
+            report_tool,
         )
 
     # ------------------------------------------------------------------
@@ -51,8 +55,7 @@ class AgentController:
     def handle_query(self, query: str) -> str:
         logger.info(f"New query received: '{query}'")
 
-        # Retrieve memory context
-        past_context = self.episodic_memory.search(query)
+        past_context     = self.episodic_memory.search(query)
         semantic_context = self.semantic_memory.retrieve(query)
         logger.debug(f"Episodic context retrieved: {str(past_context)[:120]}...")
         logger.debug(f"Semantic context retrieved: {str(semantic_context)[:120]}...")
@@ -75,8 +78,8 @@ class AgentController:
             logger.debug(f"LLM raw response: {raw[:300]}{'...' if len(raw) > 300 else ''}")
 
             decision = parse_decision(raw)
-            action = decision.get("action")
-            inp = decision.get("input", {})
+            action   = decision.get("action")
+            inp      = decision.get("input", {})
             logger.info(
                 f"LLM decision → action='{action}' | "
                 f"input keys={list(inp.keys()) if isinstance(inp, dict) else inp}"

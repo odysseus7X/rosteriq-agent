@@ -2,6 +2,7 @@ from tools.query_tool import QueryTool
 from tools.visualization_tool import VisualizationTool
 from tools.web_search_tool import WebSearchTool
 from tools.procedure_tool import ProcedureTool
+from tools.report_tool import ReportTool
 from tools.transforms import apply_transform
 from utils.logging import setup_logging
 
@@ -15,12 +16,15 @@ class ToolRunner:
         visualization_tool: VisualizationTool,
         web_search_tool: WebSearchTool,
         procedure_tool: ProcedureTool,
+        report_tool: ReportTool,
     ):
-        self._last_df = None
-        self.query_tool = query_tool
+        self._last_df   = None
+        self._last_figs = []        # accumulates plotly figures for PDF embedding
+        self.query_tool         = query_tool
         self.visualization_tool = visualization_tool
-        self.web_search_tool = web_search_tool
-        self.procedure_tool = procedure_tool
+        self.web_search_tool    = web_search_tool
+        self.procedure_tool     = procedure_tool
+        self.report_tool        = report_tool
 
     def dispatch(self, action: str, inp: dict) -> str:
         try:
@@ -32,6 +36,10 @@ class ToolRunner:
                 return self._run_visualize(inp)
             elif action == "web_search":
                 return self._run_web_search(inp)
+            elif action == "generate_report":
+                return self._run_report(inp)
+            elif action == "generate_report_pdf":
+                return self._run_report_pdf(inp)
             elif action == "run_procedure":
                 name = inp.get("name", "")
                 logger.info(f"Running procedure: '{name}'")
@@ -42,42 +50,79 @@ class ToolRunner:
                     preview = result.head(10).to_string(index=False)
                     return f"Procedure '{name}' completed.\n\n{preview}"
                 return str(result)
-            elif action == "update_procedure":
-                name = inp.get("name", "")
-                logger.info(f"Updating procedure: '{name}'")
-                result = self.procedure_tool.update(inp)
-                logger.debug(f"Procedure '{name}' updated.")
-                return str(result)
             else:
                 logger.warning(f"Unknown action from LLM: '{action}'")
                 return (
                     f"Unknown action: '{action}'. "
-                    "Valid actions: query_data, transform, visualize, web_search, run_procedure, final."
+                    "Valid actions: query_data, transform, visualize, web_search, "
+                    "generate_report, generate_report_pdf, run_procedure, final."
                 )
         except Exception as e:
             logger.exception(f"Tool dispatch error for action='{action}': {e}")
             return f"Error executing '{action}': {e}"
 
     # ------------------------------------------------------------------
-    # Web search — structured, domain-aware output for the LLM
+    # Text report
+    # ------------------------------------------------------------------
+
+    def _run_report(self, inp: dict) -> str:
+        state       = inp.get("state")
+        org_name    = inp.get("org_name")
+        time_window = inp.get("time_window")
+        logger.info(f"generate_report → state={state} | org={org_name} | window={time_window}")
+        report = self.report_tool.generate(
+            state=state, org_name=org_name, time_window=time_window,
+        )
+        logger.info(f"Text report generated. Length: {len(report)} chars.")
+        return report
+
+    # ------------------------------------------------------------------
+    # PDF report
+    # ------------------------------------------------------------------
+
+    def _run_report_pdf(self, inp: dict) -> str:
+        """
+        Generate a styled PDF report and return the file path so the
+        agent can reference it in the final answer.
+
+        The PDF automatically embeds any charts rendered during this
+        session (stored in self._last_figs).
+        """
+        state       = inp.get("state")
+        org_name    = inp.get("org_name")
+        time_window = inp.get("time_window")
+        output_path = inp.get("output_path")      # optional override
+
+        logger.info(f"generate_report_pdf → state={state} | org={org_name} | window={time_window}")
+
+        try:
+            path = self.report_tool.generate_pdf(
+                state=state,
+                org_name=org_name,
+                time_window=time_window,
+                charts=list(self._last_figs),     # embed any charts from this session
+                output_path=output_path,
+            )
+            logger.info(f"PDF report saved: {path}")
+            return (
+                f"PDF report generated successfully.\n"
+                f"File: {path}\n\n"
+                f"The report includes summary statistics, flagged ROs, stage bottleneck "
+                f"analysis, market SCS% context, and recommended actions. "
+                f"{'Charts from this session have been embedded in the appendix.' if self._last_figs else ''}"
+            )
+        except Exception as e:
+            logger.error(f"PDF generation failed: {e}")
+            return (
+                f"PDF generation failed: {e}\n\n"
+                "Falling back to text report. Call generate_report instead."
+            )
+
+    # ------------------------------------------------------------------
+    # Web search
     # ------------------------------------------------------------------
 
     def _run_web_search(self, inp: dict) -> str:
-        """
-        Dispatch to WebSearchTool and format the structured result into a
-        clean, LLM-ready context block.
-
-        The LLM can pass an optional `mode` to trigger a specialised search:
-            regulatory_context  — CMS / state Medicaid rule changes
-            provider_org        — business context for an org name from the data
-            lob_compliance      — LOB-specific data submission standards
-            validation_error    — what a FILE_STATUS_CD / error term means
-            general             — fallback ad-hoc search (default)
-
-        Extra kwargs forwarded to the search method:
-            state   — two-letter state code for regulatory / LOB searches
-            lob     — line-of-business string for lob_compliance searches
-        """
         query_str = inp.get("query", "").strip()
         if not query_str:
             return "web_search requires a non-empty 'query' field."
@@ -87,23 +132,16 @@ class ToolRunner:
         lob   = inp.get("lob")
 
         logger.info(f"Web search | mode='{mode}' | query='{query_str}'")
-
-        result = self.web_search_tool.search(
-            query_str,
-            mode=mode,
-            state=state,
-            lob=lob,
-        )
-
+        result = self.web_search_tool.search(query_str, mode=mode, state=state, lob=lob)
         return _format_search_result(result)
 
     # ------------------------------------------------------------------
-    # Existing helpers (unchanged)
+    # Query
     # ------------------------------------------------------------------
 
     def _run_query(self, inp: dict) -> str:
         method_name = inp.get("method", "")
-        args = inp.get("args", {})
+        args        = inp.get("args", {})
         logger.info(f"query_data → method='{method_name}' args={args}")
 
         method = getattr(self.query_tool, method_name, None)
@@ -115,64 +153,72 @@ class ToolRunner:
         self._last_df = df
 
         if df is None or (hasattr(df, "empty") and df.empty):
-            logger.info(f"query_data '{method_name}' returned empty result.")
             return "Query returned no results."
 
-        logger.info(
-            f"query_data '{method_name}' → {df.shape[0]} rows × {df.shape[1]} cols"
-        )
+        logger.info(f"query_data '{method_name}' → {df.shape[0]} rows x {df.shape[1]} cols")
         col_summary = ", ".join(f"{c}({str(df[c].dtype)[0]})" for c in df.columns)
-        preview = df.head(5).to_string(index=False)
+        preview     = df.head(5).to_string(index=False)
         return (
-            f"Shape: {df.shape[0]} rows × {df.shape[1]} columns\n"
-            f"Columns: {col_summary}\n\n"
-            f"Sample (5 rows):\n{preview}"
+            f"Shape: {df.shape[0]} rows x {df.shape[1]} columns\n"
+            f"Columns: {col_summary}\n\nSample (5 rows):\n{preview}"
         )
+
+    # ------------------------------------------------------------------
+    # Visualize
+    # ------------------------------------------------------------------
 
     def _run_visualize(self, inp: dict) -> str:
         method_name = inp.get("method", "")
-        args = {k: v for k, v in inp.get("args", {}).items() if k != "df"}
+        args        = {k: v for k, v in inp.get("args", {}).items() if k != "df"}
         logger.info(f"visualize → method='{method_name}' args={args}")
 
         if self._last_df is None:
-            logger.warning("visualize called but no dataframe in memory.")
             return "No dataframe available. Call query_data first."
 
         method = getattr(self.visualization_tool, method_name, None)
         if method is None:
-            logger.warning(f"visualization_tool has no method '{method_name}'")
             return f"visualization_tool has no method '{method_name}'"
 
-        result = method(self._last_df, **args)
-        logger.info(f"Visualization '{method_name}' rendered.")
-        return f"Visualization '{method_name}' rendered successfully. Result: {result}"
+        try:
+            result = method(self._last_df, **args)
+            # Accumulate figures so generate_report_pdf can embed them
+            if hasattr(result, "to_image"):
+                self._last_figs.append(result)
+                logger.debug(f"Figure accumulated for PDF. Total: {len(self._last_figs)}")
+            logger.info(f"Visualization '{method_name}' rendered.")
+            return f"Visualization '{method_name}' rendered successfully."
+        except KeyError as e:
+            logger.error(f"Visualization '{method_name}' failed — column mismatch: {e}")
+            return (
+                f"Visualization '{method_name}' could not render due to missing columns: {e}. "
+                "Proceed to final with a text-based answer."
+            )
+
+    # ------------------------------------------------------------------
+    # Transform
+    # ------------------------------------------------------------------
 
     def _run_transform(self, inp: dict) -> str:
         if self._last_df is None:
-            logger.warning("transform called but no dataframe in memory.")
             return "No dataframe available. Call query_data before transform."
 
         action = inp.get("action", "")
-        args = inp.get("args", {})
+        args   = inp.get("args", {})
         logger.info(f"transform → action='{action}' args={args}")
 
         try:
-            df = apply_transform(self._last_df, action, args)
+            df            = apply_transform(self._last_df, action, args)
             self._last_df = df
 
             if df.empty:
-                logger.info(f"Transform '{action}' produced empty dataframe.")
                 return "Transform produced an empty dataframe."
 
-            logger.info(
-                f"Transform '{action}' → {df.shape[0]} rows × {df.shape[1]} cols"
-            )
+            logger.info(f"Transform '{action}' → {df.shape[0]} rows x {df.shape[1]} cols")
             preview = df.head(30).to_string(index=False)
             return (
                 f"Transform '{action}' applied. "
-                f"Shape: {df.shape[0]} rows × {df.shape[1]} columns\n\n{preview}"
+                f"Shape: {df.shape[0]} rows x {df.shape[1]} columns\n\n{preview}"
             )
-
         except (KeyError, ValueError) as e:
             logger.error(f"Transform '{action}' failed: {e}")
             return f"Transform '{action}' failed: {e}"
@@ -182,58 +228,29 @@ class ToolRunner:
 
 
 # ------------------------------------------------------------------
-# Formatting helper — converts structured search result → LLM string
+# Web search formatter
 # ------------------------------------------------------------------
 
 def _format_search_result(result: dict) -> str:
-    """
-    Convert the structured dict returned by WebSearchTool.search() into a
-    compact, information-dense string that the LLM can reason over directly.
-
-    Layout:
-        [WEB SEARCH — <MODE>]
-        Query: ...
-
-        CONTEXT:
-        <context_for_agent paragraph>
-
-        TOP SOURCES:
-        1. <title> — <url>
-           <snippet>
-        ...
-    """
     mode    = result.get("mode", "general").upper().replace("_", " ")
     query   = result.get("query", "")
     context = result.get("context_for_agent", result.get("summary", "No results."))
     sources = result.get("sources", [])
 
-    lines = [
-        f"[WEB SEARCH — {mode}]",
-        f"Query: {query}",
-        "",
-        "CONTEXT:",
-        context,
-    ]
+    lines = [f"[WEB SEARCH — {mode}]", f"Query: {query}", "", "CONTEXT:", context]
 
-    # Optional metadata fields
     if result.get("state"):
         lines.insert(2, f"State: {result['state']}")
     if result.get("lob"):
         lines.insert(2, f"LOB: {result['lob']}")
     if result.get("states_mentioned"):
-        lines.append(f"\nStates mentioned in results: {', '.join(result['states_mentioned'])}")
-
+        lines.append(f"\nStates mentioned: {', '.join(result['states_mentioned'])}")
     if sources:
         lines.append("\nTOP SOURCES:")
         for i, src in enumerate(sources[:5], 1):
             lines.append(f"{i}. {src['title']} — {src['url']}")
             if src.get("snippet"):
-                # Indent snippet for readability
                 lines.append(f"   {src['snippet'][:300]}")
 
-    lines.append(
-        "\nUse this context to enrich your analysis. "
-        "Cross-reference with pipeline data before drawing conclusions."
-    )
-
+    lines.append("\nCross-reference with pipeline data before drawing conclusions.")
     return "\n".join(lines)

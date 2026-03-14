@@ -45,3 +45,6 @@ memory/db/
 
 #older procedure versions
 procedures/versions/
+
+#reports 
+reports/

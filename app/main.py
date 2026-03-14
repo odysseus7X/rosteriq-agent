@@ -1,6 +1,4 @@
-import os
 from dotenv import load_dotenv
-
 load_dotenv()
 
 from agents.agent_controller import AgentController
@@ -11,19 +9,21 @@ from tools.query_tool import QueryTool
 from tools.procedure_tool import ProcedureTool
 from tools.visualization_tool import VisualizationTool
 from tools.web_search_tool import WebSearchTool
+from tools.report_tool import ReportTool
 
 
 def initialize_system() -> AgentController:
     # memories
-    episodic_memory = EpisodicMemory()
-    semantic_memory = SemanticMemory()
+    episodic_memory   = EpisodicMemory()
+    semantic_memory   = SemanticMemory()
     procedural_memory = ProceduralMemory()
 
     # tools
-    query_tool = QueryTool()
+    query_tool         = QueryTool()
     visualization_tool = VisualizationTool()
-    web_search_tool = WebSearchTool()
-    procedure_tool = ProcedureTool(
+    web_search_tool    = WebSearchTool()
+    report_tool        = ReportTool(query_tool)          # only needs query_tool
+    procedure_tool     = ProcedureTool(
         procedural_memory,
         query_tool,
         visualization_tool,
@@ -39,6 +39,7 @@ def initialize_system() -> AgentController:
         procedure_tool,
         visualization_tool,
         web_search_tool,
+        report_tool,
     )
     return agent
 
