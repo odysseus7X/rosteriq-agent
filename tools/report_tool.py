@@ -38,73 +38,52 @@ class ReportTool:
 
     def generate(
         self,
-        state: str       = None,
-        org_name: str    = None,
-        time_window: dict = None,
-    ) -> str:
-        """Return the report as a markdown-formatted string."""
-        logger.info(f"Generating text report | state={state} | org={org_name} | window={time_window}")
-
-        scope_label  = self._build_scope_label(state, org_name, time_window)
-        pipeline_df  = self._load_pipeline(state, org_name, time_window)
-        market_df    = self._load_market(state, time_window)
-
-        if pipeline_df.empty:
-            return (
-                f"## Pipeline Health Report — {scope_label}\n\n"
-                "No pipeline records found for the specified scope."
-            )
-
-        rd = self._build_report_data(scope_label, pipeline_df, market_df, state)
-        return self._render_markdown(rd)
-
-    def generate_pdf(
-        self,
         state: str        = None,
         org_name: str     = None,
         time_window: dict = None,
         charts: list      = None,
         output_path: str  = None,
     ) -> str:
-        """
-        Build the report data, render it as a styled PDF, and return the
-        absolute path to the written file.
-
-        Args:
-            state, org_name, time_window — same scoping as generate()
-            charts      — optional list of plotly Figure objects to embed
-            output_path — override the default output location
-        """
-        logger.info(f"Generating PDF report | state={state} | org={org_name} | window={time_window}")
-
         scope_label = self._build_scope_label(state, org_name, time_window)
         pipeline_df = self._load_pipeline(state, org_name, time_window)
         market_df   = self._load_market(state, time_window)
-
+    
         if pipeline_df.empty:
-            raise ValueError(
-                f"No pipeline records found for scope: {scope_label}. "
-                "Cannot generate PDF report."
-            )
-
-        rd = self._build_report_data(scope_label, pipeline_df, market_df, state)
+            return f"No pipeline records found for scope: {scope_label}."
+    
+        rd           = self._build_report_data(scope_label, pipeline_df, market_df, state)
         rd["charts"] = charts or []
-
-        # Resolve output path
-        if output_path is None:
+    
+        # Generate PDF with full detailed content
+        try:
             os.makedirs(PDF_OUTPUT_DIR, exist_ok=True)
-            ts          = datetime.now().strftime("%Y%m%d_%H%M%S")
-            safe_scope  = scope_label.replace(" ", "_").replace(",", "").replace("=", "-")[:40]
-            output_path = os.path.join(PDF_OUTPUT_DIR, f"rosteriq_{safe_scope}_{ts}.pdf")
-
-        # Late import so reportlab is only required when PDF is actually requested
-        from tools.report_pdf_exporter import ReportPDFExporter
-        path = ReportPDFExporter().export(rd, output_path)
-        logger.info(f"PDF report saved: {path}")
-        return path
-
+            ts         = datetime.now().strftime("%Y%m%d_%H%M%S")
+            safe_scope = scope_label.replace(" ", "_").replace(",", "").replace("=", "-")[:40]
+            pdf_path   = output_path or os.path.join(
+                PDF_OUTPUT_DIR, f"rosteriq_{safe_scope}_{ts}.pdf"
+            )
+            from utils.pdf_exporter import ReportPDFExporter
+            ReportPDFExporter().export(rd, pdf_path)
+            pdf_line = f"📄 PDF saved: `{pdf_path}`"
+        except Exception as e:
+            logger.warning(f"PDF generation failed: {e}")
+            pdf_line = f"⚠️ PDF generation failed: {e}"
+    
+        # Return only a short summary to the agent — full content is in the PDF
+        s   = rd["summary"]
+        rec = rd["recommendations"]
+        short_summary = (
+            f"## Pipeline Health Report — {scope_label}\n\n"
+            f"| Metric | Value |\n|--------|-------|\n"
+            + "\n".join(f"| {k} | {v} |" for k, v in s.items())
+            + f"\n\n**Top recommendation:** {rec[0] if rec else 'None'}\n\n"
+            + (f"_{len(rec)-1} more recommendations in PDF._\n\n" if len(rec) > 1 else "")
+            + pdf_line
+        )
+        return short_summary
+    
     # ==================================================================
-    # Shared data extraction
+    # Data extraction
     # ==================================================================
 
     def _build_report_data(
@@ -331,69 +310,6 @@ class ReportTool:
             recs.append("✅ No critical issues detected. Pipeline appears healthy within this scope.")
 
         return recs
-
-    # ==================================================================
-    # Markdown renderer
-    # ==================================================================
-
-    def _render_markdown(self, rd: dict) -> str:
-        sections = [
-            self._md_header(rd),
-            self._md_summary(rd["summary"]),
-            self._md_flagged_ros(rd["flagged_ros"]),
-            self._md_bottlenecks(rd["bottlenecks"]),
-            self._md_market_context(rd["market_rows"]),
-            self._md_recommendations(rd["recommendations"]),
-            self._md_footer(),
-        ]
-        return "\n\n".join(s for s in sections if s)
-
-    def _md_header(self, rd):
-        return (
-            f"# Pipeline Health Report\n"
-            f"**Scope:** {rd['scope_label']}  \n"
-            f"**Generated:** {rd['generated_at']}"
-        )
-
-    def _md_summary(self, summary):
-        rows = "\n".join(f"| {k} | **{v}** |" for k, v in summary.items())
-        return f"## 1. Summary Statistics\n\n| Metric | Value |\n|--------|-------|\n{rows}"
-
-    def _md_flagged_ros(self, flagged_ros):
-        if not flagged_ros:
-            return "## 2. Flagged ROs\n\n✅ No stuck or failed ROs found in this scope."
-        df = pd.DataFrame(flagged_ros)
-        table = df.to_markdown(index=False) if hasattr(df, "to_markdown") else df.to_string(index=False)
-        note  = f"\n> Showing top {len(flagged_ros)} flagged ROs." if len(flagged_ros) == 25 else ""
-        return f"## 2. Flagged ROs (Stuck + Failed)\n\n{table}{note}"
-
-    def _md_bottlenecks(self, bottlenecks):
-        if not bottlenecks:
-            return "## 3. Stage Bottlenecks\n\n⚠️ Duration columns not available."
-        df = pd.DataFrame(bottlenecks)
-        table = df.to_markdown(index=False) if hasattr(df, "to_markdown") else df.to_string(index=False)
-        names = ", ".join(b["Stage"] for b in bottlenecks if b["Status"] == "BOTTLENECK") or "None"
-        return f"## 3. Stage Bottlenecks\n\n**Bottleneck stages (>{BOTTLENECK_THRESHOLD}x avg):** {names}\n\n{table}"
-
-    def _md_market_context(self, market_rows):
-        if not market_rows:
-            return "## 4. Market SCS% Context\n\n⚠️ No market data found for this scope."
-        df    = pd.DataFrame(market_rows)
-        table = df.to_markdown(index=False) if hasattr(df, "to_markdown") else df.to_string(index=False)
-        below = [r for r in market_rows if float(r.get("SCS_PERCENT", 100)) < SCS_TARGET]
-        warn  = f"\n\n⚠️ **{len(below)} month(s) below {SCS_TARGET}% target.**" if below else ""
-        return f"## 4. Market SCS% Context\n\n{table}{warn}"
-
-    def _md_recommendations(self, recs):
-        numbered = "\n\n".join(f"{i+1}. {r}" for i, r in enumerate(recs))
-        return f"## 5. Recommended Actions\n\n{numbered}"
-
-    def _md_footer(self):
-        return (
-            "---\n"
-            "*Report by RosterIQ. Run `triage_stuck_ros` or `market_health_report` "
-            "for deeper drill-down. Use web search for regulatory context on flagged markets.*"
-        )
 
     # ==================================================================
     # Helpers

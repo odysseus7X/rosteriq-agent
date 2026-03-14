@@ -38,8 +38,6 @@ class ToolRunner:
                 return self._run_web_search(inp)
             elif action == "generate_report":
                 return self._run_report(inp)
-            elif action == "generate_report_pdf":
-                return self._run_report_pdf(inp)
             elif action == "run_procedure":
                 name = inp.get("name", "")
                 logger.info(f"Running procedure: '{name}'")
@@ -80,14 +78,14 @@ class ToolRunner:
                 return (
                     f"Unknown action: '{action}'. "
                     "Valid actions: query_data, transform, visualize, web_search, "
-                    "generate_report, generate_report_pdf, run_procedure, final."
+                    "generate_report, run_procedure, update_procedure, final."
                 )
         except Exception as e:
             logger.exception(f"Tool dispatch error for action='{action}': {e}")
             return f"Error executing '{action}': {e}"
 
     # ------------------------------------------------------------------
-    # Text report
+    # Report PDF
     # ------------------------------------------------------------------
 
     def _run_report(self, inp: dict) -> str:
@@ -96,53 +94,14 @@ class ToolRunner:
         time_window = inp.get("time_window")
         logger.info(f"generate_report → state={state} | org={org_name} | window={time_window}")
         report = self.report_tool.generate(
-            state=state, org_name=org_name, time_window=time_window,
+            state=state,
+            org_name=org_name,
+            time_window=time_window,
+            charts=list(self._last_figs),   # embed any charts from this session
         )
-        logger.info(f"Text report generated. Length: {len(report)} chars.")
+        logger.info(f"Report generated. Length: {len(report)} chars.")
         return report
-
-    # ------------------------------------------------------------------
-    # PDF report
-    # ------------------------------------------------------------------
-
-    def _run_report_pdf(self, inp: dict) -> str:
-        """
-        Generate a styled PDF report and return the file path so the
-        agent can reference it in the final answer.
-
-        The PDF automatically embeds any charts rendered during this
-        session (stored in self._last_figs).
-        """
-        state       = inp.get("state")
-        org_name    = inp.get("org_name")
-        time_window = inp.get("time_window")
-        output_path = inp.get("output_path")      # optional override
-
-        logger.info(f"generate_report_pdf → state={state} | org={org_name} | window={time_window}")
-
-        try:
-            path = self.report_tool.generate_pdf(
-                state=state,
-                org_name=org_name,
-                time_window=time_window,
-                charts=list(self._last_figs),     # embed any charts from this session
-                output_path=output_path,
-            )
-            logger.info(f"PDF report saved: {path}")
-            return (
-                f"PDF report generated successfully.\n"
-                f"File: {path}\n\n"
-                f"The report includes summary statistics, flagged ROs, stage bottleneck "
-                f"analysis, market SCS% context, and recommended actions. "
-                f"{'Charts from this session have been embedded in the appendix.' if self._last_figs else ''}"
-            )
-        except Exception as e:
-            logger.error(f"PDF generation failed: {e}")
-            return (
-                f"PDF generation failed: {e}\n\n"
-                "Falling back to text report. Call generate_report instead."
-            )
-
+    
     # ------------------------------------------------------------------
     # Web search
     # ------------------------------------------------------------------

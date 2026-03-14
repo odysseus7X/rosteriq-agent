@@ -31,6 +31,19 @@ def parse_decision(raw: str) -> dict:
       4. Bare { "answer": "..." }      → no "action" key, wrap as final
     """
     text = raw.strip()
+    
+    # At the start of parse_decision, before other checks:
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            # Model sometimes returns bare {"answer": "..."} without action wrapper
+            if "answer" in parsed and "action" not in parsed:
+                logger.debug("Bare 'answer' key detected — wrapping as final.")
+                return {"action": "final", "input": {"answer": parsed["answer"]}}
+            logger.debug(f"Parsed pure JSON: action='{parsed.get('action')}'")
+            return parsed
+        except json.JSONDecodeError:
+            pass
 
     # Case 1: pure JSON — fastest path
     if text.startswith("{"):
