@@ -11,7 +11,7 @@ steps:
   tool: query_data
 - action: cross_join_state_health
   args: {}
-  tool: transform
+  tool: query_data
 - action: filter
   args:
     column: IS_STUCK
