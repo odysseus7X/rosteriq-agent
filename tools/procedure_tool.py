@@ -4,7 +4,7 @@ from memory.procedural_memory import ProceduralMemory
 class ProcedureTool:
 
     def __init__(
-        self, procedural_memory, query_tool, visualization_tool, web_search_tool
+        self, procedural_memory: ProceduralMemory, query_tool, visualization_tool, web_search_tool
     ):
         self.procedural_memory = procedural_memory
         self.query_tool = query_tool
