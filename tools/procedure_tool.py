@@ -1,5 +1,5 @@
 from memory.procedural_memory import ProceduralMemory
-
+from tools.transforms import apply_transform as _apply_transform
 
 class ProcedureTool:
 
@@ -52,30 +52,4 @@ class ProcedureTool:
         return df
 
     def apply_transform(self, df, action, args):
-
-        if action == "filter":
-            column = args["column"]
-            operator = args["operator"]
-            value = args["value"]
-
-            if operator == "==":
-                return df[df[column] == value]
-
-        elif action == "sort":
-            column = args["column"]
-            order = args.get("order", "asc")
-
-            return df.sort_values(column, ascending=(order != "desc"))
-
-        elif action == "select_columns":
-            return df[args["columns"]]
-
-        elif action == "groupby_count":
-            col = args["column"]
-            return df.groupby(col).size().reset_index(name="count")
-
-        elif action == "derive_retry_lift":
-            df["RETRY_LIFT"] = df["NEXT_ITER_SCS_CNT"] / (df["FIRST_ITER_SCS_CNT"] + 1)
-            return df
-
-        return df
+        return _apply_transform(df, action, args)
