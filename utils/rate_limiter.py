@@ -1,14 +1,6 @@
 """
-Rate limiter + retry wrapper for Gemini free tier.
-
-gemini-2.0-flash-lite limits:
-  - 30 RPM  → we cap at 25 to stay safe
-  - 1,500 RPD
-  - 1,000,000 TPM
-
-Two failure modes handled:
-  1. RPM exhaustion  → 429, retryDelay given → sleep and retry
-  2. Model has limit:0 (wrong model / region) → DailyQuotaExceeded immediately
+General-purpose sliding-window rate limiter + retry wrapper.
+Configure via RateLimiter(max_requests_per_minute=N) and call_with_retry().
 """
 
 import re
@@ -20,40 +12,33 @@ from utils.logging import setup_logging
 logger = setup_logging("rate_limiter")
 
 
-# ── Exceptions ────────────────────────────────────────────────────────────────
-
 class RateLimitError(Exception):
-    """Raised after all retries are exhausted on a 429 RPM error."""
+    """Raised after all retries are exhausted."""
 
 
-class DailyQuotaExceeded(Exception):
-    """Raised immediately when limit:0 is detected (model blocked or RPD gone)."""
+class QuotaExceeded(Exception):
+    """Raised when the API signals a hard quota block (no retry possible)."""
 
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _parse_retry_delay(exc: Exception) -> float:
-    """Read the retryDelay from the Gemini 429 error body. Falls back to 60s."""
     match = re.search(r"retry in ([\d.]+)s", str(exc))
     return float(match.group(1)) if match else 60.0
 
 
-def _is_quota_error(exc: Exception) -> bool:
+def _is_rate_limit_error(exc: Exception) -> bool:
     msg = str(exc)
     return "429" in msg or "RESOURCE_EXHAUSTED" in msg
 
 
-def _is_limit_zero(exc: Exception) -> bool:
-    """limit:0 means the model is unavailable on this account — no retry will help."""
+def _is_hard_quota_block(exc: Exception) -> bool:
+    """Detect limit:0 — model unavailable, retrying won't help."""
     return "limit: 0" in str(exc)
 
 
-# ── Sliding-window RPM limiter ────────────────────────────────────────────────
-
 class RateLimiter:
-    """Thread-safe sliding-window rate limiter."""
+    """Thread-safe sliding-window rate limiter. Provider-agnostic."""
 
-    def __init__(self, max_requests_per_minute: int = 25):
+    def __init__(self, max_requests_per_minute: int):
         self.max_rpm = max_requests_per_minute
         self.window = 60
         self._timestamps: deque = deque()
@@ -66,7 +51,6 @@ class RateLimiter:
             self._timestamps.popleft()
 
     def acquire(self):
-        """Block until an RPM slot is free."""
         while True:
             with self._lock:
                 self._purge_old()
@@ -85,43 +69,41 @@ class RateLimiter:
             time.sleep(max(wait_time, 0.5))
 
 
-# ── Retry wrapper ─────────────────────────────────────────────────────────────
-
-def call_with_retry(fn, *args, max_retries: int = 3, **kwargs):
+def call_with_retry(fn, *args, max_retries: int = 5, **kwargs):
     """
-    Call fn(*args, **kwargs) and retry on 429 RPM errors.
-    Raises DailyQuotaExceeded immediately if limit:0 is detected.
-    Raises RateLimitError after max_retries failed attempts.
+    Call fn(*args, **kwargs) with retry on transient rate-limit errors.
+    Raises QuotaExceeded immediately on hard blocks (limit:0).
+    Raises RateLimitError after max_retries exhausted.
+    All messages derived from the original exception.
     """
     for attempt in range(max_retries + 1):
         try:
             return fn(*args, **kwargs)
 
         except Exception as exc:
-            if not _is_quota_error(exc):
-                raise  # unrelated error — don't swallow it
+            if not _is_rate_limit_error(exc):
+                raise
 
-            if _is_limit_zero(exc):
-                logger.error(
-                    "limit:0 detected"
-                )
-                raise DailyQuotaExceeded(
-                    "Model has limit:0"
-                ) from exc
+            if _is_hard_quota_block(exc):
+                logger.error(f"Hard quota block detected: {exc}")
+                raise QuotaExceeded(str(exc)) from exc
 
             delay = _parse_retry_delay(exc)
 
             if attempt >= max_retries:
-                logger.error(f"429 persisted after {max_retries} retries. Giving up.")
-                raise RateLimitError(f"Rate limit persisted after {max_retries} retries.") from exc
+                logger.error(f"Rate limit persisted after {max_retries} retries: {exc}")
+                raise RateLimitError(str(exc)) from exc
 
             logger.warning(
-                f"429 RPM error (attempt {attempt + 1}/{max_retries}). "
-                f"Sleeping {delay:.1f}s..."
+                f"Rate limited (attempt {attempt + 1}/{max_retries}). "
+                f"Sleeping {delay:.1f}s... Original error: {exc}"
             )
             print(f"  ⚠️  Rate limited. Retrying in {delay:.1f}s... ({attempt + 1}/{max_retries})")
             time.sleep(delay + 1.0)
 
 
-# ── Singleton — gemini-2.0-flash-lite has 30 RPM, capped at 25 ───────────────
-gemini_limiter = RateLimiter(max_requests_per_minute=25)
+# Configure for your provider's actual limits via environment or direct instantiation
+import os
+llm_rate_limiter = RateLimiter(
+    max_requests_per_minute=int(os.getenv("LLM_RPM_LIMIT", "3"))
+)

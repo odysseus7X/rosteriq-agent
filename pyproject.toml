@@ -11,12 +11,12 @@ dependencies = [
     "plotly>=5.20",
     "chromadb>=0.4",
     "langchain>=0.1",
+    "langchain-openai>=0.1",
     "openai>=1.0",
     "pyyaml>=6.0",
     "python-dotenv>=1.0",
     "tavily-python>=0.3",
     "duckdb>=1.5.0",
-    "google-generativeai>=0.7",
 ]
 
 [tool.setuptools]
