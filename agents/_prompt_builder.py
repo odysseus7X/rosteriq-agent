@@ -146,7 +146,46 @@ Available tools:
    After web_search, always combine the regulatory/compliance context with the actual
    pipeline numbers from query_data before calling final.
 
-4. transform
+4. generate_report
+   Use when: user asks for a "report", "health report", "pipeline summary", or "operational overview".
+   Returns a full structured markdown report directly in the chat response.
+   PREFER THIS over manually chaining query_data + transform for report-style requests.
+   Input format:
+   {{
+     "state":       "<two-letter state code — optional>",
+     "org_name":    "<partial org name — optional>",
+     "time_window": {{ "start": "YYYY-MM-DD", "end": "YYYY-MM-DD" }}
+   }}
+   All parameters are optional — omit all for a global report across all states and orgs.
+   The report covers: summary statistics, flagged ROs, stage bottlenecks, market SCS% context,
+   and recommended actions — all scoped to the provided parameters.
+   Example triggers:
+   - "Generate a pipeline health report for KS"      → {{ "state": "KS" }}
+   - "Health report for MercyOne Medical Group"      → {{ "org_name": "MercyOne" }}
+   - "Operational overview for Q1 2024"              → {{ "time_window": {{ "start": "2024-01-01", "end": "2024-03-31" }} }}
+   - "Full pipeline health report"                   → {{}}
+
+5. generate_report_pdf
+   Use when: user explicitly asks for a PDF report, wants to download or export the report.
+   Produces an identical report to generate_report but rendered as a styled PDF file.
+   Also embeds any charts produced by visualize earlier in this session into a PDF appendix.
+   Returns the file path where the PDF was saved.
+   Input format: (identical to generate_report, plus an optional output_path override)
+   {{
+     "state":       "<two-letter state code — optional>",
+     "org_name":    "<partial org name — optional>",
+     "time_window": {{ "start": "YYYY-MM-DD", "end": "YYYY-MM-DD" }},
+     "output_path": "<absolute path — optional, overrides default save location>"
+   }}
+   WHEN to use generate_report vs generate_report_pdf:
+   - "give me a health report" / "show me a report"  → generate_report  (text, shown in chat)
+   - "generate a PDF" / "export as PDF"              → generate_report_pdf
+   - "I want to download / save the report"          → generate_report_pdf
+   - "give me both"                                  → call generate_report THEN generate_report_pdf
+   After generate_report_pdf returns, include the file path in your final answer so the
+   user knows where to find the PDF.
+
+6. transform
    Use for: reshaping or deriving metrics from the last queried dataframe (in-memory).
    Always call query_data first — transform operates on that result.
    Input format: {{ "action": "<transform action>", "args": {{ ...kwargs }} }}
@@ -161,14 +200,14 @@ Available tools:
      - derive_current_stage_duration → {{}}  (adds CURRENT_STAGE_DURATION: duration of the RO's current pipeline stage)
    Chain multiple transforms by calling transform repeatedly.
 
-5. run_procedure
+7. run_procedure
    PREFER THIS over individual tools when the user's request matches a known procedure.
    Procedures are pre-built multi-step workflows — using them saves API calls and is more reliable.
    Input format: {{ "name": "<procedure_name>" }}
    Available procedures (read descriptions carefully to match against user intent):
 {procedures_block}
 
-6. update_procedure
+8. update_procedure
    Use when: user says "update", "change", "refine", or "improve" a procedure.
    Input format:
    {{
@@ -176,26 +215,25 @@ Available tools:
      "description": "<new description. single line, no newlines — concise summary of what the procedure does>",
      "steps": [
           {{ "tool": "query_tool",        "action": "<method from tool 1>", "args": {{...}} }},
-          {{ "tool": "transform",         "action": "<action from tool 4>", "args": {{...}} }},
+          {{ "tool": "transform",         "action": "<action from tool 6>", "args": {{...}} }},
           {{ "tool": "visualization_tool","action": "<method from tool 2>", "args": {{...}} }},
           {{ "tool": "web_search_tool",   "action": "search",              "args": {{...}} }}
         ]
    }}
-   Insert above input format into the final deicision format.
+   Insert above input format into the final decision format.
    Steps can use any combination of query_tool, transform, visualization_tool, and web_search_tool.
    Multiple steps of the same tool type are allowed — chain as many as needed.
-   Construct steps using the same tools and actions documented in sections 1, 2, and 4.
+   Construct steps using the same tools and actions documented in sections 1, 2, and 6.
    Keep all existing steps intact unless the user explicitly asked to change or remove them.
    Only include "description" or "steps" in the input if the user asked to change them.
 
-7. final
+9. final
    Use when: you have enough information to answer the user directly.
    Input format: {{ "answer": "<your complete response to the user>" }}
 
-   
 Decision format — pick exactly ONE action per turn:
 {{
-  "action": "query_data" | "transform" | "visualize" | "web_search" | "run_procedure" | "update_procedure" | "final",
+  "action": "query_data" | "transform" | "visualize" | "web_search" | "generate_report" | "generate_report_pdf" | "run_procedure" | "update_procedure" | "final",
   "input": <input object matching the tool above>
 }}"""
 
@@ -214,7 +252,10 @@ Domain knowledge (semantic memory):
 
 Guidelines:
 - ALWAYS check the run_procedure tool first. If the user's request matches a procedure description, use run_procedure — do not rebuild the workflow with individual tools.
-- Only use individual tools (query_data, transform, visualize) for tasks that have no matching procedure.
+- For "report" / "health report" / "pipeline summary" / "operational overview" requests → use generate_report.
+- For "PDF report" / "export as PDF" / "download report" requests → use generate_report_pdf.
+- For "give me both text and PDF" → call generate_report first, then generate_report_pdf.
+- Only use individual tools (query_data, transform, visualize) for tasks that have no matching procedure or report.
 - NEVER refuse or claim a task is impossible without first querying the data. You do not know the data shape until you call query_data.
 - NEVER assume a column is missing. Call query_data first — the result will show you exactly what columns exist.
 - If the user asks for a chart or visualization, ALWAYS call query_data first, then call visualize. Do not skip to final.
@@ -230,11 +271,16 @@ WEB SEARCH RULES (strictly enforced):
 - ALWAYS combine web_search results with actual pipeline data — never give a web-only answer.
 - web_search results are CONTEXT, not data. The numbers always come from query_data.
 
+REPORT + WEB SEARCH CHAINING:
+- If generate_report or generate_report_pdf flags a market below 95% SCS, follow up with
+  web_search mode=regulatory_context for that state before calling final.
+
 - Use web_search for regulatory/compliance context, not for data that's in the CSVs.
 - When you call transform, it mutates the working dataframe in place — chain as many as needed before visualizing.
 - When you call visualize, the current working dataframe (after any transforms) is passed automatically.
 - Be specific in your final answers: cite numbers, org names, states, and stage names.
 - When updating a procedure, construct the full steps array — do not omit existing steps unless the user explicitly asked to remove them.
+- After generate_report_pdf completes, always include the returned file path in your final answer.
 """
     return [
         SystemMessage(content=system),
