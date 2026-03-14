@@ -42,12 +42,31 @@ class ToolRunner:
                     preview = result.head(10).to_string(index=False)
                     return f"Procedure '{name}' completed.\n\n{preview}"
                 return str(result)
+            
             elif action == "update_procedure":
                 name = inp.get("name", "")
                 logger.info(f"Updating procedure: '{name}'")
+                # Use a simple flag to fetch current procedure first on the initial call
+                fetch_key = f"_procedure_fetched_{name}"
+                if not getattr(self, fetch_key, False):
+                    setattr(self, fetch_key, True)
+                    current = self.procedure_tool.procedural_memory.get_procedure(name)
+                    if current:
+                        import yaml
+                        return (
+                            f"Current procedure '{name}':\n"
+                            f"{yaml.dump(current, default_flow_style=False)}\n\n"
+                            "Now call update_procedure again with the full updated steps, "
+                            "keeping all existing steps and applying the user's requested changes."
+                        )
+                    return f"Procedure '{name}' not found."
+                
+                # Second call — clear the flag and apply the update
+                delattr(self, fetch_key)
                 result = self.procedure_tool.update(inp)
-                logger.debug(f"Procedure '{name}' updated.")
-                return str(result)
+                logger.debug(f"Procedure update result: {result}")
+                return result
+            
             else:
                 logger.warning(f"Unknown action from LLM: '{action}'")
                 return (

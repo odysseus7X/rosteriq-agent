@@ -3,25 +3,24 @@ description: Identify roster objects that are stuck in the pipeline and rank the
 name: triage_stuck_ros
 steps:
 - action: get_stuck_ros
-  args: {}
   tool: query_data
 - action: derive_current_stage_duration
-  args: {}
   tool: transform
 - action: add_composite_health
-  args: {}
-  tool: transform
-- action: filter
-  args:
-    column: IS_STUCK
-    operator: ==
-    value: true
   tool: transform
 - action: sort
   args:
     column: CURRENT_STAGE_DURATION
     order: desc
   tool: transform
+- action: select_columns
+  args:
+    columns:
+    - RO_ID
+    - ORG_NM
+    - CURRENT_STAGE_DURATION
+    - LATEST_STAGE_NM
+    - COMPOSITE_HEALTH
+  tool: transform
 - action: stuck_ro_tracker
-  args: {}
   tool: visualize
