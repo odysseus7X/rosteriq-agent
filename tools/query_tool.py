@@ -20,39 +20,75 @@ class QueryTool:
         """)
 
     def get_pipeline_data(self):
-
-        query = """
-        SELECT *
-        FROM pipeline
-        """
-
-        return self.con.execute(query).df()
+        return self.con.execute("SELECT * FROM pipeline").df()
 
     def get_market_data(self):
+        return self.con.execute("""
+            SELECT *
+            FROM market
+            WHERE IS_ACTIVE = 1
+        """).df()
 
-        query = """
-        SELECT *
-        FROM market
-        WHERE IS_ACTIVE = 1
-        """
+    def get_stuck_ros(self):
+        return self.con.execute("""
+            SELECT *
+            FROM pipeline
+            WHERE IS_STUCK = TRUE
+        """).df()
 
-        return self.con.execute(query).df()
+    def get_failed_ros(self):
+        return self.con.execute("""
+            SELECT *
+            FROM pipeline
+            WHERE IS_FAILED = TRUE
+        """).df()
 
-    def join_pipeline_market(self):
+    def get_ros_by_state(self, state: str):
+        return self.con.execute("""
+            SELECT *
+            FROM pipeline
+            WHERE CNT_STATE = ?
+        """, [state]).df()
 
-        query = """
-        SELECT
-            p.RO_ID,
-            p.ORG_NM,
-            p.CNT_STATE,
-            p.LATEST_STAGE_NM,
-            p.IS_STUCK,
-            p.SPS_LOAD_DURATION,
-            m.SCS_PERCENT,
-            m.MONTH
-        FROM pipeline p
-        JOIN market m
-        ON p.CNT_STATE = m.MARKET
-        """
+    def get_market_by_state(self, state: str):
+        return self.con.execute("""
+            SELECT *
+            FROM market
+            WHERE MARKET = ?
+        """, [state]).df()
 
-        return self.con.execute(query).df()
+    def get_ros_by_org(self, org_name: str):
+        return self.con.execute("""
+            SELECT *
+            FROM pipeline
+            WHERE ORG_NM ILIKE ?
+        """, [f"%{org_name}%"]).df()
+
+    def get_duration_anomalies(self, threshold: float):
+        return self.con.execute("""
+            SELECT *
+            FROM pipeline
+            WHERE
+                PRE_PROCESSING_DURATION > AVG_PRE_PROCESSING_DURATION * ?
+                OR ISF_GEN_DURATION > AVG_ISF_GENERATION_DURATION * ?
+                OR DART_GEN_DURATION > AVG_DART_GENERATION_DURATION * ?
+                OR SPS_LOAD_DURATION > AVG_SPS_LOAD_DURATION * ?
+        """, [threshold, threshold, threshold, threshold]).df()
+
+    def cross_join_state_health(self):
+        return self.con.execute("""
+            SELECT
+                p.RO_ID,
+                p.ORG_NM,
+                p.CNT_STATE,
+                p.LATEST_STAGE_NM,
+                p.IS_STUCK,
+                p.IS_FAILED,
+                m.MONTH,
+                m.SCS_PERCENT,
+                m.OVERALL_SCS_CNT,
+                m.OVERALL_FAIL_CNT
+            FROM pipeline p
+            JOIN market m
+            ON p.CNT_STATE = m.MARKET
+        """).df()
