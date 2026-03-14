@@ -1,47 +1,25 @@
-description: Compares state-level pipeline failures with market SCS_PERCENT, filters
-  stuck ROs, groups by state, and produces a bar chart. Now also identifies and flags
-  ROs with DART_GEN_DURATION significantly exceeding the average.
 name: market_health_report
+description: Compare state-level pipeline failures with market success percentage.
+
 steps:
-- action: get_pipeline_data
-  args: {}
-  tool: query_data
-- action: get_market_data
-  args: {}
-  tool: query_data
-- action: cross_join_state_health
-  args: {}
-  tool: transform
-- action: filter
-  args:
-    column: IS_STUCK
-    operator: ==
-    value: true
-  tool: transform
-- action: derive_duration_deviation
-  args: {}
-  tool: transform
-- action: filter
-  args:
-    column: DART_GEN_DURATION_DEVIATION
-    operator: '>='
-    value: 1.25
-  tool: transform
-- action: select_columns
-  args:
-    columns:
-    - RO_ID
-    - LOB
-    - CNT_STATE
-    - DART_GEN_DURATION
-    - AVG_DART_GEN_DURATION
-  tool: transform
-- action: groupby_count
-  args:
-    column: CNT_STATE
-  tool: transform
-- action: bar_chart
-  args:
-    x: CNT_STATE
-    y: count
-  tool: visualize
+
+  - tool: query_tool
+    action: cross_join_state_health
+
+  - tool: transform
+    action: filter
+    args:
+      column: IS_STUCK
+      operator: "=="
+      value: 1
+
+  - tool: transform
+    action: groupby_count
+    args:
+      column: CNT_STATE
+
+  - tool: visualization_tool
+    action: bar_chart
+    args:
+      x: CNT_STATE
+      y: count
