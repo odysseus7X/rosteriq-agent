@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = setup_logging("agent_controller")
-MAX_TOOL_LOOPS = 6
+MAX_TOOL_LOOPS = 8
 
 
 class AgentController:
@@ -35,6 +35,7 @@ class AgentController:
         visualization_tool: VisualizationTool,
         web_search_tool: WebSearchTool,
     ):
+        
         self.episodic_memory = episodic_memory
         self.semantic_memory = semantic_memory
         self.procedural_memory = procedural_memory
@@ -50,6 +51,7 @@ class AgentController:
     def handle_query(self, query: str) -> str:
         logger.info(f"New query received: '{query}'")
 
+        # Retrieve memory context
         past_context = self.episodic_memory.search(query)
         semantic_context = self.semantic_memory.retrieve(query)
         logger.debug(f"Episodic context retrieved: {str(past_context)[:120]}...")

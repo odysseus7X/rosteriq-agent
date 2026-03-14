@@ -1,0 +1,34 @@
+name: pipeline_stage_bottleneck_analysis
+description: Identify which pipeline stage is causing the highest processing delays across roster runs.
+
+steps:
+
+  - tool: query_tool
+    action: get_pipeline_data
+
+  - tool: transform
+    action: select_columns
+    args:
+      columns:
+        - PRE_PROCESSING_DURATION
+        - MAPPING_APROVAL_DURATION
+        - ISF_GEN_DURATION
+        - DART_GEN_DURATION
+        - DART_REVIEW_DURATION
+        - DART_UI_VALIDATION_DURATION
+        - SPS_LOAD_DURATION
+
+  - tool: transform
+    action: compute_stage_averages
+
+  - tool: transform
+    action: sort
+    args:
+      column: avg_duration
+      order: desc
+
+  - tool: visualization_tool
+    action: bar_chart
+    args:
+      x: stage
+      y: avg_duration
