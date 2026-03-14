@@ -52,7 +52,7 @@ class AgentController:
     # Public entry point
     # ------------------------------------------------------------------
 
-    def handle_query(self, query: str) -> str:
+    def handle_query(self, query: str, activity_callback=None) -> str:
         logger.info(f"New query received: '{query}'")
 
         past_context     = self.episodic_memory.search(query)
@@ -76,7 +76,12 @@ class AgentController:
                 return f"⛔ Quota error: {e}"
 
             logger.debug(f"LLM raw response: {raw[:300]}{'...' if len(raw) > 300 else ''}")
-
+            
+            if activity_callback:
+                activity_callback({
+                    "type": "llm_response",
+                    "content": f"{raw[:300]}{'...' if len(raw) > 300 else ''}"
+                })
             decision = parse_decision(raw)
             action   = decision.get("action")
             inp      = decision.get("input", {})
@@ -91,12 +96,29 @@ class AgentController:
                 break
 
             logger.info(f"Dispatching tool: '{action}'")
+            
+            # ── tell UI: tool is about to run ──
+            if activity_callback:
+                activity_callback({
+                    "type": "tool_call",
+                    "tool": action,
+                    "input": inp
+                })
+            
             tool_result = self.tool_runner.dispatch(action, inp)
             logger.debug(
                 f"Tool result preview: {str(tool_result)[:300]}"
                 f"{'...' if len(str(tool_result)) > 300 else ''}"
             )
-
+            
+            # ── tell UI: tool result ──
+            if activity_callback:
+                activity_callback({
+                    "type": "tool_result",
+                    "tool": action,
+                    "result": tool_result,
+                })
+            
             messages.append({"role": "assistant", "content": raw})
             messages.append({
                 "role": "user",

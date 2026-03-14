@@ -18,13 +18,13 @@ class ToolRunner:
         procedure_tool: ProcedureTool,
         report_tool: ReportTool,
     ):
-        self._last_df   = None
-        self._last_figs = []        # accumulates plotly figures for PDF embedding
-        self.query_tool         = query_tool
+        self._last_df = None
+        self._last_figs = []  # accumulates plotly figures for PDF embedding
+        self.query_tool = query_tool
         self.visualization_tool = visualization_tool
-        self.web_search_tool    = web_search_tool
-        self.procedure_tool     = procedure_tool
-        self.report_tool        = report_tool
+        self.web_search_tool = web_search_tool
+        self.procedure_tool = procedure_tool
+        self.report_tool = report_tool
 
     def dispatch(self, action: str, inp: dict) -> str:
         try:
@@ -48,7 +48,7 @@ class ToolRunner:
                     preview = result.head(10).to_string(index=False)
                     return f"Procedure '{name}' completed.\n\n{preview}"
                 return str(result)
-            
+
             elif action == "update_procedure":
                 name = inp.get("name", "")
                 logger.info(f"Updating procedure: '{name}'")
@@ -59,6 +59,7 @@ class ToolRunner:
                     current = self.procedure_tool.procedural_memory.get_procedure(name)
                     if current:
                         import yaml
+
                         return (
                             f"Current procedure '{name}':\n"
                             f"{yaml.dump(current, default_flow_style=False)}\n\n"
@@ -66,13 +67,13 @@ class ToolRunner:
                             "keeping all existing steps and applying the user's requested changes."
                         )
                     return f"Procedure '{name}' not found."
-                
+
                 # Second call — clear the flag and apply the update
                 delattr(self, fetch_key)
                 result = self.procedure_tool.update(inp)
                 logger.debug(f"Procedure update result: {result}")
                 return result
-            
+
             else:
                 logger.warning(f"Unknown action from LLM: '{action}'")
                 return (
@@ -89,19 +90,21 @@ class ToolRunner:
     # ------------------------------------------------------------------
 
     def _run_report(self, inp: dict) -> str:
-        state       = inp.get("state")
-        org_name    = inp.get("org_name")
+        state = inp.get("state")
+        org_name = inp.get("org_name")
         time_window = inp.get("time_window")
-        logger.info(f"generate_report → state={state} | org={org_name} | window={time_window}")
+        logger.info(
+            f"generate_report → state={state} | org={org_name} | window={time_window}"
+        )
         report = self.report_tool.generate(
             state=state,
             org_name=org_name,
             time_window=time_window,
-            charts=list(self._last_figs),   # embed any charts from this session
+            charts=list(self._last_figs),  # embed any charts from this session
         )
         logger.info(f"Report generated. Length: {len(report)} chars.")
         return report
-    
+
     # ------------------------------------------------------------------
     # Web search
     # ------------------------------------------------------------------
@@ -111,9 +114,9 @@ class ToolRunner:
         if not query_str:
             return "web_search requires a non-empty 'query' field."
 
-        mode  = inp.get("mode", "general")
+        mode = inp.get("mode", "general")
         state = inp.get("state")
-        lob   = inp.get("lob")
+        lob = inp.get("lob")
 
         logger.info(f"Web search | mode='{mode}' | query='{query_str}'")
         result = self.web_search_tool.search(query_str, mode=mode, state=state, lob=lob)
@@ -125,7 +128,7 @@ class ToolRunner:
 
     def _run_query(self, inp: dict) -> str:
         method_name = inp.get("method", "")
-        args        = inp.get("args", {})
+        args = inp.get("args", {})
         logger.info(f"query_data → method='{method_name}' args={args}")
 
         method = getattr(self.query_tool, method_name, None)
@@ -139,9 +142,11 @@ class ToolRunner:
         if df is None or (hasattr(df, "empty") and df.empty):
             return "Query returned no results."
 
-        logger.info(f"query_data '{method_name}' → {df.shape[0]} rows x {df.shape[1]} cols")
+        logger.info(
+            f"query_data '{method_name}' → {df.shape[0]} rows x {df.shape[1]} cols"
+        )
         col_summary = ", ".join(f"{c}({str(df[c].dtype)[0]})" for c in df.columns)
-        preview     = df.head(5).to_string(index=False)
+        preview = df.head(5).to_string(index=False)
         return (
             f"Shape: {df.shape[0]} rows x {df.shape[1]} columns\n"
             f"Columns: {col_summary}\n\nSample (5 rows):\n{preview}"
@@ -153,7 +158,7 @@ class ToolRunner:
 
     def _run_visualize(self, inp: dict) -> str:
         method_name = inp.get("method", "")
-        args        = {k: v for k, v in inp.get("args", {}).items() if k != "df"}
+        args = {k: v for k, v in inp.get("args", {}).items() if k != "df"}
         logger.info(f"visualize → method='{method_name}' args={args}")
 
         if self._last_df is None:
@@ -166,9 +171,16 @@ class ToolRunner:
         try:
             result = method(self._last_df, **args)
             # Accumulate figures so generate_report_pdf can embed them
-            if hasattr(result, "to_image"):
+            if isinstance(result, str) and result.endswith(".html"):
                 self._last_figs.append(result)
-                logger.debug(f"Figure accumulated for PDF. Total: {len(self._last_figs)}")
+                self._last_chart_path = result  # stash for UI callback
+                logger.info(f"Visualization '{method_name}' saved to: {result}")
+
+            elif hasattr(result, "to_image"):
+                self._last_figs.append(result)
+                logger.debug(
+                    f"Figure accumulated for PDF. Total: {len(self._last_figs)}"
+                )
             logger.info(f"Visualization '{method_name}' rendered.")
             return f"Visualization '{method_name}' rendered successfully."
         except KeyError as e:
@@ -187,17 +199,19 @@ class ToolRunner:
             return "No dataframe available. Call query_data before transform."
 
         action = inp.get("action", "")
-        args   = inp.get("args", {})
+        args = inp.get("args", {})
         logger.info(f"transform → action='{action}' args={args}")
 
         try:
-            df            = apply_transform(self._last_df, action, args)
+            df = apply_transform(self._last_df, action, args)
             self._last_df = df
 
             if df.empty:
                 return "Transform produced an empty dataframe."
 
-            logger.info(f"Transform '{action}' → {df.shape[0]} rows x {df.shape[1]} cols")
+            logger.info(
+                f"Transform '{action}' → {df.shape[0]} rows x {df.shape[1]} cols"
+            )
             preview = df.head(30).to_string(index=False)
             return (
                 f"Transform '{action}' applied. "
@@ -215,9 +229,10 @@ class ToolRunner:
 # Web search formatter
 # ------------------------------------------------------------------
 
+
 def _format_search_result(result: dict) -> str:
-    mode    = result.get("mode", "general").upper().replace("_", " ")
-    query   = result.get("query", "")
+    mode = result.get("mode", "general").upper().replace("_", " ")
+    query = result.get("query", "")
     context = result.get("context_for_agent", result.get("summary", "No results."))
     sources = result.get("sources", [])
 
