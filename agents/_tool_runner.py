@@ -41,6 +41,11 @@ class ToolRunner:
                 logger.info(f"Running procedure: '{name}'")
                 result = self.procedure_tool.run(name)
                 logger.debug(f"Procedure '{name}' completed.")
+                # if procedure returned a dataframe, keep it for a follow-up visualize
+                if hasattr(result, "to_string"):  # it's a dataframe
+                    self._last_df = result
+                    preview = result.head(10).to_string(index=False)
+                    return f"Procedure '{name}' completed.\n\n{preview}"
                 return str(result)
             else:
                 logger.warning(f"Unknown action from LLM: '{action}'")
@@ -82,7 +87,7 @@ class ToolRunner:
 
     def _run_visualize(self, inp: dict) -> str:
         method_name = inp.get("method", "")
-        args = inp.get("args", {})
+        args = {k: v for k, v in inp.get("args", {}).items() if k != "df"}
         logger.info(f"visualize → method='{method_name}' args={args}")
 
         if self._last_df is None:

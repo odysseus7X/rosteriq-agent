@@ -94,12 +94,16 @@ class VisualizationTool:
         return fig
 
     def stuck_ro_tracker(self, df):
+        # prefer CURRENT_STAGE_DURATION if available, fall back to SPS_LOAD_DURATION
+        y_col = "CURRENT_STAGE_DURATION" if "CURRENT_STAGE_DURATION" in df.columns else "SPS_LOAD_DURATION"
+        color_col = "LATEST_STAGE_NM" if "LATEST_STAGE_NM" in df.columns else "SPS_LOAD_HEALTH"
+    
         fig = px.bar(
             df,
             x="RO_ID",
-            y="SPS_LOAD_DURATION",
-            color="SPS_LOAD_HEALTH",
-            title="Stuck ROs Ranked by SPS Load Duration",
+            y=y_col,
+            color=color_col,
+            title="Stuck ROs Ranked by Current Stage Duration",
         )
         fig.show()
         return fig

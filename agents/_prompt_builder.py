@@ -52,14 +52,43 @@ Available tools:
      - cross_join_state_health()                    → join CSV1+CSV2 on state/market
 
 2. visualize
-   Use for: producing charts. Always call query_data first, then visualize.
+   Use for: producing charts. Always call query_data first with the correct method, then visualize.
    Input format: {{ "method": "<visualization_tool method name>", "args": {{ ...kwargs }} }}
-   Available methods (all accept a dataframe as first arg, passed automatically):
-     - pipeline_health_heatmap(df)
-     - duration_anomaly_chart(df)
-     - market_success_trend(df)
-     - retry_lift_chart(df)
-     - stuck_ro_tracker(df)
+   The dataframe is passed automatically — do NOT include df in args.
+   For bar_chart only, pass x and y: {{ "method": "bar_chart", "args": {{ "x": "<col>", "y": "<col>" }} }}
+
+   Available methods and their required data source + columns:
+
+   - pipeline_health_heatmap
+       query first: get_pipeline_data()
+       needs: ORG_NM, PRE_PROCESSING_HEALTH, MAPPING_APROVAL_HEALTH, ISF_GEN_HEALTH,
+              DART_GEN_HEALTH, DART_REVIEW_HEALTH, DART_UI_VALIDATION_HEALTH, SPS_LOAD_HEALTH
+
+   - duration_anomaly_chart
+       query first: get_pipeline_data()
+       needs: PRE_PROCESSING_DURATION, AVG_PRE_PROCESSING_DURATION, MAPPING_APROVAL_DURATION,
+              AVG_MAPPING_APROVAL_DURATION, ISF_GEN_DURATION, AVG_ISF_GEN_DURATION,
+              DART_GEN_DURATION, AVG_DART_GEN_DURATION, SPS_LOAD_DURATION, AVG_SPS_LOAD_DURATION
+
+   - market_success_trend
+       query first: get_market_data()
+       needs: MONTH, MARKET, SCS_PERCENT
+
+   - retry_lift_chart
+       query first: get_market_data()
+       needs: MARKET, FIRST_ITER_SCS_CNT, NEXT_ITER_SCS_CNT
+
+   - stuck_ro_tracker
+       query first: get_stuck_ros(), then transform → derive_current_stage_duration
+       needs: RO_ID, CURRENT_STAGE_DURATION, LATEST_STAGE_NM
+
+   - record_quality_breakdown
+       query first: get_market_data()
+       needs: MARKET, FIRST_ITER_SCS_CNT, FIRST_ITER_FAIL_CNT, NEXT_ITER_SCS_CNT, NEXT_ITER_FAIL_CNT
+
+   - bar_chart
+       query first: any query that produces the columns you want to plot
+       needs: any two columns — pass as args: {{ "x": "<col>", "y": "<col>" }}
 
 3. web_search
    Use for: regulatory context, CMS rule changes, provider org lookup, LOB compliance standards.
