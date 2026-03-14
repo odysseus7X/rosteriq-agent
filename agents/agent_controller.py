@@ -63,7 +63,7 @@ class AgentController:
         final_answer = None
 
         for loop_count in range(MAX_TOOL_LOOPS):
-            logger.info(f"── Loop iteration {loop_count + 1}/{MAX_TOOL_LOOPS} ──")
+            logger.info(f"{'-'*20} Loop iteration {loop_count + 1}/{MAX_TOOL_LOOPS} {'-'*20}")
 
             llm_rate_limiter.acquire()
             try:
