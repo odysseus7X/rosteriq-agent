@@ -4,7 +4,7 @@ description: Compare state-level pipeline failures with market success percentag
 steps:
 
   - tool: query_tool
-    action: join_pipeline_market
+    action: cross_join_state_health
 
   - tool: transform
     action: filter

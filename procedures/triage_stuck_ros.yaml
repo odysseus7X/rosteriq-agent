@@ -2,7 +2,6 @@ name: triage_stuck_ros
 description: Identify roster objects that are stuck in the pipeline and rank them by stage duration.
 
 steps:
-
   - tool: query_tool
     action: get_pipeline_data
 
@@ -14,9 +13,12 @@ steps:
       value: 1
 
   - tool: transform
+    action: derive_current_stage_duration
+
+  - tool: transform
     action: sort
     args:
-      column: SPS_LOAD_DURATION
+      column: CURRENT_STAGE_DURATION
       order: desc
 
   - tool: transform
@@ -27,8 +29,8 @@ steps:
         - ORG_NM
         - CNT_STATE
         - LATEST_STAGE_NM
-        - SPS_LOAD_DURATION
+        - CURRENT_STAGE_DURATION
         - IS_STUCK
-
+        
   - tool: visualization_tool
     action: show_table
