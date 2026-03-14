@@ -84,6 +84,9 @@ with col_right:
 # Activity renderer
 # -------------------------------------------------
 def render_activity():
+    if "render_count" not in st.session_state:
+        st.session_state.render_count = 0
+    st.session_state.render_count += 1
     with activity_container.container():
         st.markdown("### ⚡ Agent Activity")
 
@@ -131,7 +134,8 @@ def render_activity():
                     data=f,
                     file_name=os.path.basename(st.session_state.report_path),
                     mime="application/pdf",
-                    use_container_width=True
+                    use_container_width=True,
+                    key=f"dl_report_{st.session_state.report_path}_{st.session_state.render_count}"
                 )
 
 # -------------------------------------------------

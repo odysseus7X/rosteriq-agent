@@ -1,6 +1,6 @@
 description: Identify roster objects that are stuck in the pipeline and rank them
-  by stage duration, then analyze validation failures to categorize error sources
-  based on PRE_PROCESSING_HEALTH.
+  by RED stage health flags first, then by stage duration, followed by failure analysis
+  visualizations.
 name: triage_stuck_ros
 steps:
 - action: get_stuck_ros
@@ -11,6 +11,11 @@ steps:
   tool: transform
 - action: add_composite_health
   args: {}
+  tool: transform
+- action: sort
+  args:
+    column: COMPOSITE_HEALTH
+    order: desc
   tool: transform
 - action: sort
   args:

@@ -71,6 +71,17 @@ class AgentController:
             llm_rate_limiter.acquire()
             try:
                 raw = call_with_retry(self.llm.invoke, messages).content
+                if not raw or not raw.strip():
+                    logger.warning("LLM returned empty response — injecting recovery prompt and continuing.")
+                    messages.append({
+                        "role": "user",
+                        "content": (
+                            "Your previous response was empty. "
+                            "Based on the tool results already in this conversation, "
+                            "provide your final answer now using action=final."
+                        )
+                    })
+                    continue
             except QuotaExceeded as e:
                 logger.error(str(e))
                 return f"⛔ Quota error: {e}"
@@ -119,12 +130,21 @@ class AgentController:
                     "result": tool_result,
                 })
             
+            MAX_TOOL_RESULT_CHARS = 1500
+            truncated = tool_result
+            if len(tool_result) > MAX_TOOL_RESULT_CHARS:
+                truncated = tool_result[:MAX_TOOL_RESULT_CHARS] + "\n...[truncated for context window]"
+                logger.warning(
+                    f"Tool result truncated: {len(tool_result)} → {MAX_TOOL_RESULT_CHARS} chars "
+                    f"(action='{action}')"
+                )
+            
             messages.append({"role": "assistant", "content": raw})
             messages.append({
                 "role": "user",
                 "content": (
                     f"Tool `{action}` returned the following result:\n\n"
-                    f"{tool_result}\n\n"
+                    f"{truncated}\n\n"
                     "Use this to continue reasoning. "
                     "If you have enough to answer the user, use action=final. "
                     "Otherwise call another tool."
