@@ -42,3 +42,6 @@ Thumbs.db
 
 #memory data
 memory/db/
+
+#older procedure versions
+procedures/versions/

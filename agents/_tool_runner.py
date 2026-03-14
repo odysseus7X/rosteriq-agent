@@ -47,6 +47,12 @@ class ToolRunner:
                     preview = result.head(10).to_string(index=False)
                     return f"Procedure '{name}' completed.\n\n{preview}"
                 return str(result)
+            elif action == "update_procedure":
+                name = inp.get("name", "")
+                logger.info(f"Updating procedure: '{name}'")
+                result = self.procedure_tool.update(inp)
+                logger.debug(f"Procedure '{name}' updated.")
+                return str(result)
             else:
                 logger.warning(f"Unknown action from LLM: '{action}'")
                 return (

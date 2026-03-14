@@ -116,16 +116,36 @@ Available tools:
    Available procedures (read descriptions carefully to match against user intent):
 {procedures_block}
 
-6. final
+6. update_procedure
+   Use when: user says "update", "change", "refine", or "improve" a procedure.
+   Input format:
+   {{
+     "name": "<procedure_name>",
+     "description": "<new description. single line, no newlines — concise summary of what the procedure does>",
+     "steps": [
+          {{ "tool": "query_tool",        "action": "<method from tool 1>", "args": {{...}} }},
+          {{ "tool": "transform",         "action": "<action from tool 4>", "args": {{...}} }},
+          {{ "tool": "visualization_tool","action": "<method from tool 2>", "args": {{...}} }},
+          {{ "tool": "web_search_tool",   "action": "search",              "args": {{...}} }}
+        ]
+   }}
+   Insert above input format into the final deicision format.
+   Steps can use any combination of query_tool, transform, visualization_tool, and web_search_tool.
+   Multiple steps of the same tool type are allowed — chain as many as needed.
+   Construct steps using the same tools and actions documented in sections 1, 2, and 4.
+   Keep all existing steps intact unless the user explicitly asked to change or remove them.
+   Only include "description" or "steps" in the input if the user asked to change them.
+
+7. final
    Use when: you have enough information to answer the user directly.
    Input format: {{ "answer": "<your complete response to the user>" }}
 
+   
 Decision format — pick exactly ONE action per turn:
 {{
-  "action": "query_data" | "transform" | "visualize" | "web_search" | "run_procedure" | "final",
+  "action": "query_data" | "transform" | "visualize" | "web_search" | "run_procedure" | "update_procedure" | "final",
   "input": <input object matching the tool above>
 }}"""
-
 
 
 def build_initial_messages(query, past_context, semantic_context, procedural_memory) -> List:
@@ -153,6 +173,7 @@ Guidelines:
 - When you call transform, it mutates the working dataframe in place — chain as many as needed before visualizing.
 - When you call visualize, the current working dataframe (after any transforms) is passed automatically.
 - Be specific in your final answers: cite numbers, org names, states, and stage names.
+- When updating a procedure, construct the full steps array — do not omit existing steps unless the user explicitly asked to remove them.
 """
     return [
         SystemMessage(content=system),
