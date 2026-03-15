@@ -148,7 +148,7 @@ source venv/bin/activate
 ### 3. Install dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install .
 ```
 
 ### 4. Set up environment variables
@@ -162,30 +162,16 @@ cp .env.example .env
 
 ## Environment Variables
 
-Create a `.env` file in the project root:
-
-```env
-# LLM — required
-OPENAI_API_KEY=sk-...
-
-# Web Search — required
-TAVILY_API_KEY=tvly-...
-
-# Optional — override default model
-OPENAI_MODEL=gpt-4o
-```
+Create a `.env` file in the project root. Example:
 
 ### `.env.example`
 
 ```env
-OPENAI_API_KEY=your_openai_api_key_here
+LLM_API_KEY=your_api_key_here
+LLM_MODEL=your_model_name_here
+LLM_BASE_URL=https://openrouter.ai/api/v1   # optional — leave unset for default OpenAI
 TAVILY_API_KEY=your_tavily_api_key_here
-OPENAI_MODEL=gpt-4o
 ```
-
-Get your keys:
-- OpenAI: https://platform.openai.com/api-keys
-- Tavily: https://app.tavily.com
 
 ---
 
@@ -201,9 +187,9 @@ Opens at `http://localhost:8501`
 
 ## Design Decisions
 
-**DuckDB over pandas for queries** — DuckDB runs columnar SQL directly on CSV files with no loading step. At 60k rows it is significantly faster for filtered aggregations and supports JOIN syntax naturally for cross-CSV correlation. Queries are also auditable — the SQL is visible in logs.
+**DuckDB over pandas for queries** — DuckDB runs columnar SQL directly on in-memory pandas DataFrames, making filtered aggregations significantly faster than chained pandas operations. It also supports JOIN syntax naturally for cross-CSV correlation, and all queries are auditable — the SQL strings are visible in logs.
 
-**SQLite + FAISS over a hosted vector DB** — Zero external dependencies. SQLite is a single file that survives process restarts. FAISS runs in-process with no server. Works offline and starts instantly.
+**ChromaDB for both memory stores** — `EpisodicMemory` uses a `PersistentClient` backed by a local directory (memory/db/episodic), so query history survives process restarts. `SemanticMemory` uses an in-memory `chromadb.Client()` that reloads from knowledge files on each startup — since domain knowledge is static, persistence adds no value there. Both stores run with zero external server dependencies and work fully offline.
 
 **Separate ReportTool and ReportPDFExporter** — ReportPDFExporter is late-imported only when a PDF is requested, so `reportlab` is not a hard dependency for text-only usage. A shared `_build_report_data()` method guarantees markdown and PDF content are always identical.
 
@@ -215,4 +201,4 @@ Opens at `http://localhost:8501`
 
 ---
 
-*Built for the AI Agent Hackathon 2025 — Healthcare Operations Track*
+*Built for the AI Agent Hackathon 2026 — Healthcare Operations Track*
